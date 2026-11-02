@@ -19,6 +19,12 @@ uv sync --locked
 source .venv/bin/activate
 ```
 
+For development, use `make bootstrap` after cloning instead of the two environment
+commands above. It synchronizes the locked environment, installs commit and push
+hooks, and creates `.env` from the example only when absent. Make targets run tools
+from `.venv` through uv, so activation is optional for those commands. uv and GNU
+Make are required for repository automation; CI pins uv 0.9.2 and Python 3.12.
+
 If using pip instead of uv:
 
 ```bash
@@ -88,7 +94,14 @@ A single `--game` query writes ten files, excluding `clock.txt`. Both live modes
 python -m pytest tests/ -v --cov=src
 ```
 
-The suite has 95 cases covering CLI routing, lifecycle contracts, signals/resource cleanup, HTTP/cache/TLS behavior, parsing, clock timing, overlay persistence, output retries, and real loopback WebSocket delivery/replay/shutdown. Source coverage is 95%. Remote tournament data and browser interaction have not been independently verified.
+The suite has 103 cases covering CLI routing, lifecycle contracts, signals/resource cleanup, HTTP/cache/TLS behavior, parsing, clock timing, overlay persistence, output retries, real loopback WebSocket delivery/replay/shutdown, and development automation. Source coverage is 95%. Remote tournament data and browser interaction have not been independently verified.
+
+Run `make ci` for dependency synchronization, formatting, lint, type checking, and
+the complete test suite with warnings treated as errors. `make test-live` runs the
+focused live regressions with the same warning policy. After dependency changes,
+run `uv lock`, `make deps-export`, and `make deps-check`; keep the Black and Flake8
+hook pins aligned with the lock. See the [development workflow](docs/development.md)
+for hook behavior and dependency-update details.
 
 - [Architecture and execution flow](docs/architecture.md)
 - [SOLID design and service lifecycle: startup, shutdown, wait, and gather](docs/lifecycle.md)

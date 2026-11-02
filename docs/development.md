@@ -4,17 +4,34 @@
 
 ## Local commands
 
-Install and activate the environment using the [setup instructions](../README.md#setup). Metadata and dependency groups are in [pyproject.toml](../pyproject.toml), with resolved versions in [uv.lock](../uv.lock). The pip installation path uses [requirements.txt](../requirements.txt).
+Use Python 3.12, uv, and GNU Make from the repository root. Metadata and dependency
+groups are in [pyproject.toml](../pyproject.toml), with resolved versions in
+[uv.lock](../uv.lock). CI pins uv 0.9.2. Make targets execute the existing `.venv`
+through `uv run --locked --no-sync`; they do not silently update the environment
+and do not require shell activation. Synchronize it with `make bootstrap` or
+`uv sync --locked --group dev` before running checks.
 
 ```bash
-# Existing tests and coverage.
+# Install the locked environment, commit/push hooks, and absent local config.
+make bootstrap
+
+# Install or refresh both hooks in an existing development environment.
+make hooks
+
+# Check lock freshness, requirements export, and isolated hook versions.
+make deps-check
+
+# Regenerate requirements.txt from the current lock; modifies that file.
+make deps-export
+
+# Full tests and coverage, with warnings treated as errors.
 make test
 
 # Lifecycle, construction cleanup, clock/polling, and WebSocket regressions.
 # Warnings are treated as errors; no coverage report is generated.
 make test-live
 
-# Flake8 pre-commit hook and Pylint with repository configuration.
+# Commit hooks (Flake8, Black check, dependency sync) and Pylint.
 make lint
 
 # MyPy with the same command used in GitHub Actions.
@@ -26,9 +43,21 @@ make format
 # Check formatting without changing files.
 make format-check
 
-# Formatting check, lint, type checking, and the full test suite.
+# Dependency sync, formatting, lint, type checking, and strict full tests.
 make ci
 ```
+
+`make bootstrap` uses the Python version selected by `.python-version`. It never
+replaces an existing `.env`, including symlinks, and does not start the application
+or touch overlay output. Existing custom Git hooks are preserved through
+pre-commit's migration behavior. If `core.hooksPath` is configured, pre-commit
+refuses installation; reconcile that configuration explicitly rather than having
+bootstrap overwrite it. Re-running bootstrap refreshes the managed hooks and
+preserves local configuration.
+
+The pip installation path remains available through
+[requirements.txt](../requirements.txt) for running the application. Repository
+automation, including dependency checks and hooks, requires uv.
 
 `make test-live` selects the session, main, signal, clock, and monitor unit tests,
 plus query/persistence, live-mode, composed live-output, and WebSocket integration
@@ -36,42 +65,105 @@ tests. Its 62 cases check partial startup, resource cleanup, signal ownership,
 controlled clock behavior, fetch/output retries, snapshot reversions, scoring
 delivery/replay, and shutdown using temporary directories and loopback connections.
 
-## Pre-commit and CI style checks
+## Commit and push hooks
 
-Install the development environment with `uv sync --locked` (or install requirements.txt in an activated virtual environment), then enable the Git hook once per checkout:
+Use `make bootstrap` once per checkout, or synchronize the environment and install
+the hooks separately:
 
 ```bash
-pre-commit install
-pre-commit run --all-files
+uv sync --locked --group dev
+make hooks
+uv run --locked --no-sync pre-commit run --all-files --hook-stage pre-commit
+uv run --locked --no-sync pre-commit run --all-files --hook-stage pre-push
 ```
 
-[.pre-commit-config.yaml](../.pre-commit-config.yaml) runs the exact project-wide command `flake8 src/ tests/ config/ main.py --max-line-length=100`. It uses an isolated Python environment with Flake8 7.4.1, passes no additional filenames, and runs even when only non-Python files change. CI invokes the same hook with `pre-commit run --all-files --show-diff-on-failure`.
+[.pre-commit-config.yaml](../.pre-commit-config.yaml) installs both stages:
 
-`make lint` runs the shared Flake8 pre-commit hook and Pylint. `make format` only applies Black formatting. `make ci` runs the read-only format check, lint checks, MyPy through `make typecheck`, and tests in sequence; it does not rewrite source files. This matches GitHub Actions' source quality and test checks; GitHub Actions also checks installed dependencies and exports coverage as XML. All Make targets are declared phony so files named after a target cannot skip its checks.
+- Before commit: project-wide Flake8, Black in check mode, and dependency
+  synchronization. Flake8 7.4.1 and Black 25.9.0 run in isolated hook environments.
+  Checks cover `src/`, `tests/`, `config/`, `scripts/`, and `main.py`, including
+  untracked Python files under those directories. They run even for non-Python
+  changes and do not rewrite source or dependency files.
+- Before push: `make typecheck test-live`, using the existing locked environment.
+  It runs once per hook invocation, without passing changed filenames. It does
+  not invoke `make lint` or recurse into the push hook.
 
-The [CI workflow](../.github/workflows/ci.yml) runs for pull requests targeting main on Python 3.12. Its quality job checks Black formatting, runs the Flake8 pre-commit hook, and checks Pylint/MyPy results. Its dependent test job runs pytest with source coverage. Flake8, pre-commit, and MyPy are declared in the development dependency group and requirements.txt. The test job adds pytest-asyncio to the same dependency-install command. Both jobs run pip check after installation.
+`make lint` runs the commit-stage hooks and Pylint. `make format` applies Black
+formatting only when requested. `make ci` runs dependency checks, formatting,
+lint, types, and strict full tests in sequence. Targets are phony, and plain
+`make` retains the default lint behavior.
 
-The hook's Flake8 version matches requirements.txt and the current uv.lock. When upgrading Flake8, update the hook pin and both dependency inputs together.
+## Dependency synchronization and CI
+
+`pyproject.toml` defines dependency inputs and `uv.lock` records resolved versions.
+`requirements.txt` is a generated pip-compatible export of runtime and development
+dependencies, including transitive dependencies and platform markers. The export
+omits the local project, hashes, and comments so it is stable and remains suitable
+for the documented pip installation path. It is not a hash-enforced pip lock.
+
+After an intentional dependency edit:
+
+```bash
+uv lock
+make deps-export
+# If Black or Flake8 changed, update additional_dependencies in the hook config.
+uv sync --locked --group dev
+make deps-check
+make ci
+```
+
+`make deps-check` invokes `uv export --locked` to reject stale lock metadata,
+compares its output with requirements.txt, and verifies that each isolated Black
+and Flake8 hook has the exact locked tool version. It reports a diff or required
+pin and exits nonzero on drift without modifying project files. `make deps-export`
+also rejects stale locks; only the explicit `--write` path writes requirements.
+The checker uses PyYAML already installed by pre-commit and adds no dependency.
+
+The [CI workflow](../.github/workflows/ci.yml) runs for pull requests targeting
+main. Both jobs read Python 3.12 from `.python-version`, install the pinned uv
+version using an immutable setup-action reference, run `uv sync --locked --group
+dev`, and validate the environment with `uv pip check`. No unlocked test plugin
+is installed. The quality job runs `make deps-check` and the shared formatting,
+lint, and type targets. Its dependent test job runs the full suite once with
+`-W error`, source coverage, and terminal/XML reports through `make test`.
+`PYTEST_ARGS` allows explicit extra pytest arguments, such as CI's report formats.
+
+Verification on 2026-10-31 used Python 3.12.3 and uv 0.9.2 on macOS:
+
+- `make ci` passed: dependency sync, Black, commit hooks, Pylint, MyPy (38 files),
+  and 103 tests with warnings as errors; source coverage remained 95%.
+- `pre-commit validate-config` and the push-stage hook passed; the latter ran
+  MyPy and the 62 strict live regressions.
+- `make bootstrap` ran twice, preserving the existing `.env` and installing both
+  hooks. Isolated tests also covered absent config and a dangling symlink.
+- A clean temporary Python 3.12 environment installed requirements.txt offline,
+  passed `uv pip check`, and imported the application and development libraries.
+- Existing lower-priority Pylint diagnostics remain. GitHub-hosted CI and native
+  Windows execution were not run locally.
 
 ## MyPy dependency compatibility
 
 MyPy 2.4.0 requires pathspec >=1.0.0. The previous workflow installed a current MyPy first and then installed requirements.txt, which downgraded pathspec to 0.12.1. This reproduced `ModuleNotFoundError: No module named 'pathspec.patterns.gitignore'` before type checking began. The `--ignore-missing-imports` flag does not fix missing dependencies of MyPy itself.
 
-The development group, requirements.txt, and uv.lock now select MyPy 2.4.0 and pathspec 1.1.1. CI installs each job's dependencies in one resolver pass and checks the result, preventing the old two-step downgrade. After `uv sync --locked`, the equivalent local checks are:
+The development group, requirements.txt, and uv.lock select MyPy 2.4.0 and pathspec
+1.1.1. CI synchronizes the lock and checks the result, preventing the old two-step
+downgrade. After synchronization, the equivalent local checks are:
 
 ```bash
-python -m pip check
-python -m mypy src/ config/ main.py --ignore-missing-imports
+uv pip check
+make typecheck
 ```
 
-If uv created the environment without pip, use `uv pip check` instead of `python -m pip check`. Current verification: no broken dependencies, MyPy reports no issues in 36 source files, Black and the Flake8 hook pass, and all 95 tests pass with warnings treated as errors. Existing annotation errors exposed after fixing the import crash were corrected without suppressing MyPy diagnostics.
+`uv pip check` also works when the environment has no pip module. Existing
+annotation errors exposed after fixing the import crash were corrected without
+suppressing MyPy diagnostics; scripts now participate in type checks as well.
 
 ## Existing tests
 
 The original suite had two `assert True` placeholders and 0% source coverage.
 The unit placeholder was removed in favor of focused modules; the integration
 placeholder now tests the actual HTTP-to-overlay path. The current suite has
-95 cases and 95% source coverage.
+103 cases and 95% source coverage.
 
 | Tests | Behavioral coverage |
 | --- | --- |
@@ -86,6 +178,7 @@ placeholder now tests the actual HTTP-to-overlay path. The current suite has
 | [Live lifecycle](../tests/integration/test_live_mode.py) | Repeated file updates, clock/fetch/WebSocket failures, sibling cleanup, normal server shutdown. |
 | [Composed live output](../tests/integration/test_live_outputs.py) | Real clock/monitor/server with mocked HTTP, repeated scoring overlays, late replay, delivery, and task/listener cleanup. |
 | [WebSocket](../tests/integration/test_websocket_server.py) | Real delivery, stale/failed peers, scoring/null serialization, immutable replay, routing/validation/order, bounded sends, cancellation/reuse/bind failure. |
+| [Development tools](../tests/unit/test_development_tools.py) | Real offline uv export, drift detection/repair, stale-lock rejection, unchanged checks, hook-version mismatch, and preservation of local config/symlinks. |
 
 Tests use asyncio.run() and require no pytest-asyncio plugin. TLS fixtures in
 tests/fixtures/tls contain a public test-only certificate/private key and never

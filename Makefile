@@ -1,17 +1,36 @@
-.PHONY: lint typecheck test test-live format format-check ci
+.PHONY: bootstrap hooks deps-export deps-check lint typecheck test test-live format format-check ci
+.DEFAULT_GOAL := lint
+
+RUN = uv run --locked --no-sync
+PYTHON_PATHS = src/ tests/ config/ scripts/ main.py
+PYTEST_ARGS ?=
+
+bootstrap:
+	uv sync --locked --group dev
+	$(MAKE) hooks
+	$(RUN) python scripts/bootstrap.py
+
+hooks:
+	$(RUN) pre-commit install --hook-type pre-commit --hook-type pre-push
+
+deps-export:
+	$(RUN) python scripts/check_dependencies.py --write
+
+deps-check:
+	$(RUN) python scripts/check_dependencies.py
 
 lint:
-	pre-commit run --all-files --show-diff-on-failure
-	pylint src/ config/ main.py --rcfile=.pylintrc --output-format=colorized --score=yes
+	$(RUN) pre-commit run --all-files --hook-stage pre-commit --show-diff-on-failure
+	$(RUN) pylint src/ config/ scripts/ main.py --rcfile=.pylintrc --output-format=colorized --score=yes
 
 typecheck:
-	python -m mypy src/ config/ main.py --ignore-missing-imports
+	$(RUN) python -m mypy src/ config/ scripts/ main.py --ignore-missing-imports
 
 test:
-	pytest tests/ -v --cov=src
+	$(RUN) pytest tests/ -v -W error --cov=src $(PYTEST_ARGS)
 
 test-live:
-	pytest -v -W error \
+	$(RUN) pytest -v -W error \
 		tests/unit/test_live_session.py \
 		tests/unit/test_main.py \
 		tests/unit/test_signals.py \
@@ -23,12 +42,13 @@ test-live:
 		tests/integration/test_websocket_server.py
 
 format:
-	black --line-length 100 src/ tests/ config/ main.py
+	$(RUN) black --line-length 100 $(PYTHON_PATHS)
 
 format-check:
-	black --check --line-length 100 src/ tests/ config/ main.py
+	$(RUN) black --check --line-length 100 $(PYTHON_PATHS)
 
 ci:
+	$(MAKE) deps-check
 	$(MAKE) format-check
 	$(MAKE) lint
 	$(MAKE) typecheck

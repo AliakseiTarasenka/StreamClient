@@ -10,6 +10,10 @@ updates over WebSocket. Run commands from the repository root.
 - Install the locked environment with `uv sync --locked`, then activate it with
   `source .venv/bin/activate`. Alternatively, create a Python 3.12 virtual
   environment and run `python -m pip install -r requirements.txt`.
+- For development, `make bootstrap` synchronizes the locked environment, installs
+  commit/push hooks, and creates `.env` only if absent. Make targets require uv
+  and use `.venv` without activation. `make deps-export` regenerates requirements;
+  `make deps-check` verifies lock freshness, the export, and isolated hook pins.
 - If local configuration is needed, copy `.env.example` only when `.env` is
   absent. Preserve existing configuration and user changes.
 - Use the existing tools: Black with a 100-character line length, Flake8 through
@@ -126,12 +130,13 @@ and reporting guidance in [SECURITY.md](SECURITY.md).
 ## Verification
 
 - `make format-check`: check Black formatting without modifying source.
-- `make lint`: run the project-wide Flake8 pre-commit hook and Pylint.
-- `make typecheck`: run `python -m mypy src/ config/ main.py --ignore-missing-imports`.
-- `make test`: run the full test suite with source coverage.
+- `make lint`: run the commit hooks (Flake8, Black check, dependency sync) and Pylint.
+- `make typecheck`: run MyPy on `src/`, `config/`, `scripts/`, and `main.py`.
+- `make test`: run the full test suite with source coverage and warnings as errors.
 - `make test-live`: run lifecycle, construction cleanup, clock/polling, and
   WebSocket regression tests with warnings treated as errors (`-W error`).
-- `make ci`: run formatting, lint, type checking, and the full test suite in order.
+- `make ci`: run dependency synchronization, formatting, lint, type checking, and
+  the full strict test suite in order.
 - `make format` rewrites Python files; use it intentionally.
 
 Run checks appropriate to the change; use `make test-live` for lifecycle or
