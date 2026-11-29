@@ -36,7 +36,7 @@ Header values must be a JSON object suitable for HTTPX. There is no explicit sch
 
 ## Example
 
-[.env.example](../.env.example) supplies defaults for the implemented query modes. For a one-off override on a Unix shell:
+[.env.example](../.env.example) lists the main settings and includes optional advanced overrides as comments. For a one-off override on a Unix shell:
 
 ```bash
 OUTPUT_PATH=/tmp/streamclient-output python main.py --game 12345
