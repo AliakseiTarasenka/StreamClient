@@ -3,7 +3,8 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
-const source = fs.readFileSync("client/obs-rosters.js", "utf8");
+const sources = ["client/shared/teams.js", "client/shared/game-connection.js", "client/rosters/rosters.js"]
+  .map((path) => fs.readFileSync(path, "utf8"));
 
 function browser(query) {
   const elements = {};
@@ -24,7 +25,7 @@ function browser(query) {
     send(message) { this.sent = JSON.parse(message); }
     close() { this.onclose(); }
   }
-  vm.runInNewContext(source, {
+  const context = {
     URLSearchParams, window: { location: { search: query } }, WebSocket: Socket,
     document: {
       documentElement: {
@@ -36,7 +37,9 @@ function browser(query) {
     },
     console: { error() {}, warn() {} },
     setTimeout(callback, delay) { timers.push({ callback, delay }); },
-  });
+  };
+  vm.createContext(context);
+  for (const source of sources) vm.runInContext(source, context);
   return { elements, sockets, styles, classes, timers };
 }
 function update(socket, game, payload) {

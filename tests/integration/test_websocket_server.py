@@ -368,3 +368,52 @@ def test_cleanup_error_does_not_replace_start_cancellation():
         assert not server._server.is_serving()
 
     asyncio.run(asyncio.wait_for(scenario(), 10))
+
+
+def test_schedule_query_uses_real_parser_and_preserves_subscription():
+    """Requests return structured games without interrupting live game routing."""
+    from types import SimpleNamespace
+
+    from src.application.services.game_service import GameService
+
+    async def scenario():
+        response = json.dumps(
+            [
+                {
+                    "i": 1036,
+                    "d": "2025-10-05",
+                    "t": "12:00",
+                    "hn": "Home",
+                    "ha": "H",
+                    "an": "Away",
+                    "aa": "A",
+                    "e": False,
+                    "dv": "Open",
+                }
+            ]
+        )
+        api = SimpleNamespace(post=AsyncMock(return_value=response))
+        server = WebSocketGameServer(schedule_query=GameService(api, SimpleNamespace()))
+        async with serve(server.handle_client, "127.0.0.1", 0) as listener:
+            port = listener.sockets[0].getsockname()[1]
+            async with connect(f"ws://127.0.0.1:{port}") as client:
+                await subscribe(client, 1036)
+                for invalid in ("2025-02-29", "2025-1-01", None, [], 12):
+                    await client.send(json.dumps({"action": "schedule", "date": invalid}))
+                    assert json.loads(await client.recv()) == {"error": "Invalid date"}
+                await client.send(json.dumps({"action": "schedule", "date": "2025-10-05"}))
+                reply = json.loads(await asyncio.wait_for(client.recv(), 2))
+                assert reply["type"] == "schedule"
+                assert reply["date"] == "2025-10-05"
+                assert reply["games"][0]["home_team"] == "Home"
+                assert reply["games"][0]["away_score"] == "TBD"
+                api.post.assert_awaited_once_with({"schedule": "2025-10-05", "date": "2025-10-05"})
+                await server.broadcast_game_update(1036, {"home_score": "1"})
+                assert json.loads(await client.recv())["payload"]["home_score"] == "1"
+                api.post.side_effect = RuntimeError("upstream failed")
+                await client.send(json.dumps({"action": "schedule", "date": "2025-10-05"}))
+                assert json.loads(await client.recv()) == {"error": "Schedule unavailable"}
+                await server.broadcast_game_update(1036, {"home_score": "2"})
+                assert json.loads(await client.recv())["payload"]["home_score"] == "2"
+
+    asyncio.run(asyncio.wait_for(scenario(), 10))

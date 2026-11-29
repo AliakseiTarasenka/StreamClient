@@ -1,17 +1,30 @@
 import asyncio
+from dataclasses import asdict
+from datetime import date
 import json
+import re
 
 from websockets.asyncio.server import Server, ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
+
+from src.application.ports import ScheduleQuery
 
 
 class WebSocketGameServer:
     """Transport for game subscriptions, ordered snapshots, and live updates."""
 
-    def __init__(self, host: str = "localhost", port: int = 8765, *, send_timeout: float = 5):
+    def __init__(
+        self,
+        host: str = "localhost",
+        port: int = 8765,
+        *,
+        send_timeout: float = 5,
+        schedule_query: ScheduleQuery | None = None,
+    ):
         self.host = host
         self.port = port
         self._send_timeout = send_timeout
+        self._schedule_query = schedule_query
         self._running = False
         self._server: Server | None = None
         self._clients: set[ServerConnection] = set()
@@ -71,6 +84,9 @@ class WebSocketGameServer:
         if not isinstance(data, dict):
             await self._send(websocket, json.dumps({"error": "Request must be a JSON object"}))
             return
+        if data.get("action") == "schedule":
+            await self._handle_schedule(websocket, data.get("date"))
+            return
         if data.get("action") != "subscribe":
             await self._send(websocket, json.dumps({"error": "Unknown action"}))
             return
@@ -86,6 +102,31 @@ class WebSocketGameServer:
             if snapshot is not None:
                 await self._send(websocket, snapshot)
         print(f"[WS] Client subscribed to game {game_id}")
+
+    async def _handle_schedule(self, websocket: ServerConnection, value: object) -> None:
+        """Serve a date query without altering the peer's game subscription."""
+        if not isinstance(value, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+            await self._send(websocket, json.dumps({"error": "Invalid date"}))
+            return
+        try:
+            date.fromisoformat(value)
+        except ValueError:
+            await self._send(websocket, json.dumps({"error": "Invalid date"}))
+            return
+        if self._schedule_query is None:
+            await self._send(websocket, json.dumps({"error": "Schedule unavailable"}))
+            return
+        try:
+            async with asyncio.timeout(10):
+                games = await self._schedule_query.get_schedule_games(value)
+            message = json.dumps(
+                {"type": "schedule", "date": value, "games": list(map(asdict, games))}
+            )
+        except Exception as error:
+            print(f"[WS] Schedule query failed: {error}")
+            await self._send(websocket, json.dumps({"error": "Schedule unavailable"}))
+            return
+        await self._send(websocket, message)
 
     async def broadcast_game_update(self, game_id: int, current_state: dict) -> None:
         """Cache an immutable envelope and attempt delivery to every matching subscriber.

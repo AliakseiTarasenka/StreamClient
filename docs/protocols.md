@@ -111,6 +111,10 @@ After acknowledgment, the server immediately sends the latest published snapshot
 
 These errors preserve the connection and any prior subscription. There is no authentication or per-game authorization; subscriptions provide routing only.
 
+### Schedule query
+
+The live server also accepts `{"action":"schedule","date":"2025-10-05"}`. A successful response is `{"type":"schedule","date":"2025-10-05","games":[...]}`, where each game contains the parsed `game_id`, `date`, `time`, `home_team`, `home_abbr`, `home_score`, `away_team`, `away_abbr`, `away_score`, `is_finished`, and `division` fields. Values retain the upstream parser's mapping and defaults. The query uses the configured HTTP client and cache; it neither changes an existing subscription nor starts monitoring. Dates must be valid calendar dates in `YYYY-MM-DD` format. Invalid dates receive `{"error":"Invalid date"}`; upstream failures, a ten-second query timeout, or an unconfigured schedule provider receive `{"error":"Schedule unavailable"}`. These errors leave the connection and subscription usable.
+
 ### Update envelope
 
 The server constructs this envelope around GameState.to_dict(). Closed connections encountered during sends are removed without preventing other delivery. Unexpected send errors propagate after all selected sends complete. Individual sends have a five-second timeout; a programmatic constructor argument can override it.

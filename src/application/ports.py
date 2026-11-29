@@ -3,6 +3,7 @@
 from typing import Any, Protocol
 
 from src.domain.models.game_state import GameState
+from src.domain.models.game import Game
 
 
 class GameAPI(Protocol):
@@ -31,6 +32,12 @@ class GameUpdatePublisher(Protocol):
     """Publish a JSON-compatible snapshot, raising when delivery needs retrying."""
 
     async def broadcast_game_update(self, game_id: int, current_state: dict[str, Any]) -> None: ...
+
+
+class ScheduleQuery(Protocol):
+    """Read structured games for a date."""
+
+    async def get_schedule_games(self, date: str) -> list[Game]: ...
 
 
 class GameClock(Protocol):

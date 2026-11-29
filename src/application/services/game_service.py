@@ -9,6 +9,7 @@ from src.application.commands.persist_game_state import PersistGameState
 from src.application.commands.process_game import ProcessGameEvents, ProcessGameSchedule
 from src.application.ports import GameAPI, OverlayWriter
 from src.domain.models.game_state import GameState
+from src.domain.models.game import Game
 
 
 class GameService:
@@ -24,6 +25,12 @@ class GameService:
         command = ProcessGameSchedule(self.api_client)
         data = {"schedule": date, "date": date}
         return await command.execute(data)
+
+    async def get_schedule_games(self, date: str) -> list[Game]:
+        """Retrieve structured games for schedule presentations."""
+        return await ProcessGameSchedule(self.api_client).get_games(
+            {"schedule": date, "date": date}
+        )
 
     async def get_game_events(self, game_id: int) -> GameState:
         """Get game events for a specific game"""

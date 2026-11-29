@@ -55,7 +55,7 @@ The diagram shows implemented dependencies; dashed arrows name the application c
 
 ## Query flows
 
-**Schedule:** `CLIHandler` calls `GameService.get_game_schedule(date)`, which executes `ProcessGameSchedule`. The command reads a cached or fresh response, parses Game objects, and joins their string representations. It does not persist schedule data.
+**Schedule:** `CLIHandler` calls `GameService.get_game_schedule(date)`, which executes `ProcessGameSchedule`. The command reads a cached or fresh response, parses Game objects, and joins their string representations. The live WebSocket server can also request the structured games through the `ScheduleQuery` protocol and serialize them for the schedule browser page. Neither path persists schedule data.
 
 **Game snapshot:** `get_game_events_with_persistence(game_id)` fetches/parses through `get_game_events()`, then calls explicit `persist_game_state(state)` without another HTTP request. The latter delegates to PersistGameState, which maps ten overlay files through OverlayWriter. ProcessGameEventsWithPersistence remains available and reuses the same mapping. Files are written sequentially.
 

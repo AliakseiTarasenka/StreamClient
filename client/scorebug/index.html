@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>OBS Ultimate Frisbee Overlay</title>
+  <script src="../shared/teams.js" defer></script>
+  <script src="../shared/game-connection.js" defer></script>
+  <script src="scorebug.js" defer></script>
+  <link rel="stylesheet" href="scorebug.css">
+</head>
+<body>
+  <div class="wrapper">
+    <div class="scorebug">
+      <div class="team home"><span class="name" id="home-name">---</span><span class="score" id="home-score">0</span></div>
+      <div class="divider"></div>
+      <div class="team away"><span class="score" id="away-score">0</span><span class="name" id="away-name">---</span></div>
+      <div class="divider"></div>
+      <div class="clock" id="game-clock">--:--</div>
+    </div>
+    <div class="banner" id="goal-banner" hidden><span class="badge" id="goal-badge">POINT</span><div id="goal-text"></div></div>
+  </div>
+</body>
+</html>

@@ -74,7 +74,9 @@ async def run_application() -> None:
         ws_server = None
         if settings.enable_websocket:
             ws_server = WebSocketGameServer(
-                host=settings.websocket_host, port=settings.websocket_port
+                host=settings.websocket_host,
+                port=settings.websocket_port,
+                schedule_query=game_service,
             )
         live_session = create_live_session(
             game_service, file_manager, settings.poll_interval, ws_server

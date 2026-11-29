@@ -3,7 +3,8 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
-const source = fs.readFileSync("client/obs-overlay.js", "utf8");
+const sources = ["client/shared/teams.js", "client/shared/game-connection.js", "client/scorebug/scorebug.js"]
+  .map((path) => fs.readFileSync(path, "utf8"));
 
 function browser(query) {
   const elements = {};
@@ -45,7 +46,8 @@ function browser(query) {
     setTimeout(callback, delay) { const id = ++timerId; timers.set(id, { callback, delay }); return id; },
     clearTimeout(id) { timers.delete(id); },
   };
-  vm.runInNewContext(source, context);
+  vm.createContext(context);
+  for (const source of sources) vm.runInContext(source, context);
   return { elements, sockets, styles, rootClasses, timers };
 }
 

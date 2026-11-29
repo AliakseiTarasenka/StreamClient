@@ -6,6 +6,7 @@ from src.application.ports import GameAPI, OverlayWriter
 from src.application.parsers.game_parser import GameParser
 from src.application.parsers.event_parser import GameEventParser
 from src.domain.models.game_state import GameState
+from src.domain.models.game import Game
 
 
 class Command(ABC):
@@ -24,9 +25,13 @@ class ProcessGameSchedule(Command):
 
     async def execute(self, data: Dict[str, Any]) -> str:
         """Execute game schedule retrieval"""
-        response = await self.api_client.post(data)
-        games = GameParser.parse(response)
+        games = await self.get_games(data)
         return "\n".join(str(game) for game in games)
+
+    async def get_games(self, data: Dict[str, Any]) -> list[Game]:
+        """Return structured schedule data for other presentations."""
+        response = await self.api_client.post(data)
+        return GameParser.parse(response)
 
 
 class ProcessGameEvents(Command):
