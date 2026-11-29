@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>StreamClient · Game control</title>
+  <link rel="stylesheet" href="control.css">
+  <script src="control.js" defer></script>
+</head>
+<body>
+  <main class="app">
+    <header class="page-header">
+      <div>
+        <p class="eyebrow">STREAMCLIENT / CONTROL ROOM</p>
+        <h1>Game control</h1>
+        <p class="intro">Choose a match, preview the rosters, and control what appears in OBS.</p>
+      </div>
+    </header>
+
+    <div class="status-bar" role="status" aria-live="polite">
+      <span class="status-dot" aria-hidden="true"></span>
+      <p id="status">Connecting…</p>
+    </div>
+
+    <section class="panel setup" aria-labelledby="setup-title">
+      <div class="section-heading"><span class="step">01</span><div><h2 id="setup-title">Find a match</h2><p>Connect your session and choose a date.</p></div></div>
+      <div class="setup-grid">
+        <div class="field token-field">
+          <label for="token">Control token</label>
+          <div class="token-input"><input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="Paste the token from your terminal" aria-describedby="token-help"><button id="toggle-token" class="text-button" type="button" aria-pressed="false" aria-label="Show control token">Show</button></div>
+          <p class="field-help" id="token-help">A temporary password printed as <code>Control token: …</code> when StreamClient starts. It changes each time you restart the server.</p>
+        </div>
+        <div class="field date-field">
+          <label for="date">Match date</label>
+          <input id="date" type="date">
+          <p class="field-help">Choose the date of the tournament.</p>
+        </div>
+        <button id="load" class="button primary" type="button">Find matches <span aria-hidden="true">→</span></button>
+      </div>
+    </section>
+
+    <div class="content-grid">
+      <section class="panel matches-panel" aria-labelledby="matches-title">
+        <div class="section-heading"><span class="step">02</span><div><h2 id="matches-title">Matches</h2><p>Select a match to preview its rosters.</p></div></div>
+        <div id="games" class="games empty-state">Choose a date and find matches.</div>
+      </section>
+      <section class="panel preview-panel" aria-labelledby="preview-title">
+        <div class="section-heading"><span class="step">03</span><div><h2 id="preview-title">Game preview</h2><p>Review the teams before going live.</p></div></div>
+        <p id="selection" class="selection">No match selected yet.</p>
+        <div id="rosters" class="rosters"></div>
+        <div class="actions"><button id="start" class="button primary" type="button" disabled>Start selected game</button><button id="stop" class="button secondary" type="button">Stop active game</button></div>
+      </section>
+    </div>
+    <p class="footnote">One game can be active at a time. Starting another game stops the current one.</p>
+  </main>
+</body>
+</html>

@@ -3,11 +3,12 @@ from dataclasses import asdict
 from datetime import date
 import json
 import re
+import secrets
 
 from websockets.asyncio.server import Server, ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
 
-from src.application.ports import ScheduleQuery
+from src.application.ports import ActiveGameControl, GamePreview, ScheduleQuery
 
 
 class WebSocketGameServer:
@@ -20,15 +21,23 @@ class WebSocketGameServer:
         *,
         send_timeout: float = 5,
         schedule_query: ScheduleQuery | None = None,
+        preview_query: GamePreview | None = None,
+        control_token: str | None = None,
     ):
         self.host = host
         self.port = port
         self._send_timeout = send_timeout
         self._schedule_query = schedule_query
+        self._preview_query = preview_query
+        self._control_token = control_token
+        self.controller: ActiveGameControl | None = None
         self._running = False
         self._server: Server | None = None
         self._clients: set[ServerConnection] = set()
         self._subscriptions: dict[ServerConnection, int] = {}
+        self._followers: set[ServerConnection] = set()
+        self._active_game: int | None = None
+        self._active_duration: int | None = None
         self._snapshots: dict[int, str] = {}
         # Subscriptions and broadcasts share an ordering boundary: replay cannot
         # deliver an old snapshot after a more recent live update.
@@ -39,6 +48,7 @@ class WebSocketGameServer:
     def _remove_client(self, websocket: ServerConnection) -> None:
         self._clients.discard(websocket)
         self._subscriptions.pop(websocket, None)
+        self._followers.discard(websocket)
 
     async def handle_client(self, websocket: ServerConnection) -> None:
         """Handle requests until the peer disconnects or the listener closes."""
@@ -87,6 +97,22 @@ class WebSocketGameServer:
         if data.get("action") == "schedule":
             await self._handle_schedule(websocket, data.get("date"))
             return
+        if data.get("action") == "follow":
+            async with self._delivery_lock:
+                self._subscriptions.pop(websocket, None)
+                self._followers.add(websocket)
+                await self._send(websocket, self._active_message())
+                snapshot = (
+                    self._snapshots.get(self._active_game)
+                    if self._active_game is not None
+                    else None
+                )
+                if snapshot is not None:
+                    await self._send(websocket, snapshot)
+            return
+        if data.get("action") in ("preview", "start_game", "stop_game"):
+            await self._handle_control(websocket, data)
+            return
         if data.get("action") != "subscribe":
             await self._send(websocket, json.dumps({"error": "Unknown action"}))
             return
@@ -97,11 +123,70 @@ class WebSocketGameServer:
 
         async with self._delivery_lock:
             await self._send(websocket, json.dumps({"status": "subscribed", "game_id": game_id}))
+            self._followers.discard(websocket)
             self._subscriptions[websocket] = game_id
             snapshot = self._snapshots.get(game_id)
             if snapshot is not None:
                 await self._send(websocket, snapshot)
         print(f"[WS] Client subscribed to game {game_id}")
+
+    def _active_message(self) -> str:
+        return json.dumps(
+            {"type": "active_game", "game_id": self._active_game, "duration": self._active_duration}
+        )
+
+    def configure_control(self, token: str, controller: ActiveGameControl) -> None:
+        """Enable authenticated game control for the lifetime of this server."""
+        self._control_token = token
+        self.controller = controller
+
+    async def set_active_game(self, game_id: int | None, duration: int | None) -> None:
+        """Atomically switch followers and invalidate cached snapshots for the new run."""
+        async with self._delivery_lock:
+            self._active_game, self._active_duration = game_id, duration
+            if game_id is not None:
+                self._snapshots.pop(game_id, None)
+            clients = tuple(self._followers)
+            results = await asyncio.gather(
+                *(self._send(client, self._active_message()) for client in clients),
+                return_exceptions=True,
+            )
+            for client, result in zip(clients, results):
+                if isinstance(result, BaseException):
+                    self._remove_client(client)
+
+    async def _handle_control(self, websocket: ServerConnection, data: dict) -> None:
+        token = data.get("token")
+        if (
+            self._control_token is None
+            or not isinstance(token, str)
+            or not token.isascii()
+            or not secrets.compare_digest(token, self._control_token)
+        ):
+            await self._send(websocket, json.dumps({"error": "Control unauthorized"}))
+            return
+        action = data["action"]
+        game_id = self._parse_game_id(data.get("game_id")) if action != "stop_game" else None
+        if action != "stop_game" and game_id is None:
+            await self._send(websocket, json.dumps({"error": "Invalid game_id"}))
+            return
+        try:
+            if action == "preview" and self._preview_query is not None and game_id is not None:
+                async with asyncio.timeout(10):
+                    state = await self._preview_query.get_game_events(game_id)
+                response = {"type": "preview", "game_id": game_id, "payload": state.to_dict()}
+            elif action == "start_game" and self.controller is not None and game_id is not None:
+                await self.controller.start(game_id)
+                response = {"type": "control", "status": "started", "game_id": game_id}
+            elif action == "stop_game" and self.controller is not None:
+                await self.controller.stop()
+                response = {"type": "control", "status": "stopped"}
+            else:
+                response = {"error": "Control unavailable"}
+        except Exception as error:
+            print(f"[WS] Control request failed: {error}")
+            response = {"error": "Control request failed"}
+        await self._send(websocket, json.dumps(response))
 
     async def _handle_schedule(self, websocket: ServerConnection, value: object) -> None:
         """Serve a date query without altering the peer's game subscription."""
@@ -138,7 +223,10 @@ class WebSocketGameServer:
         async with self._delivery_lock:
             self._snapshots[game_id] = message
             clients = tuple(
-                client for client in self._clients if self._subscriptions.get(client) == game_id
+                client
+                for client in self._clients
+                if self._subscriptions.get(client) == game_id
+                or (client in self._followers and self._active_game == game_id)
             )
             results = await asyncio.gather(
                 *(self._send(client, message) for client in clients), return_exceptions=True
@@ -190,4 +278,7 @@ class WebSocketGameServer:
                 await self._server.wait_closed()
             self._clients.clear()
             self._subscriptions.clear()
+            self._followers.clear()
             self._snapshots.clear()
+            self._active_game = None
+            self._active_duration = None

@@ -30,6 +30,8 @@ Constructing these objects does not start their live loops or bind the WebSocket
 
 Schedule queries and single game queries only call the query interface. They do not call LiveSession.run(), so the clock, polling loop, and WebSocket server do not start. main.py closes the shared HTTP client after CLI execution, including when dependency construction or command execution fails.
 
+With WebSocket enabled and no CLI action, control mode instead keeps the listener alive independently of game sessions. `ActiveGameManager` serializes start and stop requests, cancels and awaits the old session before switching, and watches unexpected task completion or failure to clear the active game. The server routes active-game followers under the same ordering lock as broadcasts. Closing control mode stops the listener and then awaits the active session cleanup before closing HTTP. Preview requests fetch a snapshot without persistence or monitoring.
+
 ## Starting a live game
 
 For `--game 12345 --start`, CLIHandler calls the injected session's run(12345, game_duration). [LiveGameSession](../src/application/services/live_session.py) then:

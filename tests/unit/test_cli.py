@@ -73,6 +73,22 @@ def test_missing_command_reports_error_without_starting_services():
     asyncio.run(scenario())
 
 
+def test_no_arguments_with_websocket_runs_control_server():
+    async def scenario():
+        control = AsyncMock()
+        handler = CLIHandler(
+            SimpleNamespace(),
+            SimpleNamespace(),
+            Settings(_env_file=None, enable_websocket=True),
+            output=lambda _message: None,
+            control=control,
+        )
+        await handler.handle([])
+        control.assert_awaited_once()
+
+    asyncio.run(scenario())
+
+
 def test_live_failure_is_displayed_and_propagated():
     """The presentation reports a session failure without claiming successful shutdown."""
 

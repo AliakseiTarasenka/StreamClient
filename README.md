@@ -73,6 +73,25 @@ Set `ENABLE_WEBSOCKET=true` to also start a WebSocket server at `ws://localhost:
 
 The example browser UI is [client/demo/index.html](client/demo/index.html). With the server running, open it in a browser, enter the monitored game ID, and click **Fetch Game**. The JavaScript connects to a hardcoded `ws://localhost:8765`. A subscription selects that game's updates and immediately replays its latest snapshot when available; it does not start API monitoring. The CLI selects the monitored game. The previous `client/ws-client.html` address remains available.
 
+### Select a game in the control page
+
+Start the local control server without a game argument:
+
+```bash
+ENABLE_WEBSOCKET=true uv run python main.py
+```
+
+The terminal prints a new control token each time the server starts. In a second terminal, serve the browser pages with `python3 -m http.server 8000 --bind 127.0.0.1 --directory client`, then open `http://127.0.0.1:8000/control/index.html`. Paste the token, choose a date, find matches, and select a match to preview its rosters. **Start selected game** starts monitoring; **Stop active game** stops it. Selecting a different game stops and cleans up the previous one before starting the new one. Preview and schedule requests do not start monitoring or write overlay files. Only one game is active at a time. `GAME_DURATION` controls the clock for each game. Control mode requires a loopback WebSocket host; keep the per-run token private. The token is held in the control page only while it is open.
+
+To make OBS follow the selection automatically, use `game_id=active` in the scorebug and roster URLs:
+
+```text
+http://127.0.0.1:8000/scorebug/index.html?game_id=active
+http://127.0.0.1:8000/rosters/index.html?game_id=active
+```
+
+Both clear the previous game's display when it stops or changes and reconnect automatically. The scorebug takes the active game's clock duration from the server unless its URL supplies `duration`. Fixed numeric `game_id` URLs continue to work. Stopping a game leaves the last written text files in place; the following browser overlays clear their displayed state.
+
 ### OBS browser overlay
 
 Add [client/scorebug/index.html](client/scorebug/index.html) as an OBS Browser Source (for example, 1920 × 1080). Point the source to the file with a query string such as `file:///path/to/StreamClient/client/scorebug/index.html?game_id=12345`. Start live monitoring for that game with `ENABLE_WEBSOCKET=true` as described above. When using OBS's local-file picker, use a file URL in the URL field if the picker does not allow query parameters. Existing `client/obs-overlay.html` URLs continue to work.

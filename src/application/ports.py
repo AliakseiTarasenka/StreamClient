@@ -40,6 +40,20 @@ class ScheduleQuery(Protocol):
     async def get_schedule_games(self, date: str) -> list[Game]: ...
 
 
+class ActiveGameControl(Protocol):
+    """Start and stop the single active live game."""
+
+    async def start(self, game_id: int) -> None: ...
+
+    async def stop(self) -> None: ...
+
+
+class GamePreview(Protocol):
+    """Read a game snapshot without persistence or monitoring."""
+
+    async def get_game_events(self, game_id: int) -> GameState: ...
+
+
 class GameClock(Protocol):
     """Clock loop supervised by the live service adapter."""
 

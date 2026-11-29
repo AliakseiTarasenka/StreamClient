@@ -109,7 +109,13 @@ After acknowledgment, the server immediately sends the latest published snapshot
 | Unsupported/missing action | `{"error": "Unknown action"}` |
 | Invalid/missing game ID for subscribe | `{"error": "Invalid game_id"}` |
 
-These errors preserve the connection and any prior subscription. There is no authentication or per-game authorization; subscriptions provide routing only.
+These errors preserve the connection and any prior subscription. Subscriptions provide routing only, not per-game authorization.
+
+### Active game and local control
+
+In no-argument control mode, `{"action":"follow"}` selects the active game instead of a fixed ID. The server sends `{"type":"active_game","game_id":12345,"duration":30}` (duration is in minutes), or null fields when no game is active. It then sends a cached snapshot when available, followed by matching game updates. Active-game changes and broadcasts share an ordering boundary. An explicit `subscribe` replaces follow mode and vice versa; following alone never starts monitoring.
+
+Control mode binds only to a configured loopback host and prints an unpredictable token for that run. `preview`, `start_game`, and `stop_game` requests require that token as `token`. Preview and start also require a positive `game_id`. Preview returns `{"type":"preview","game_id":12345,"payload":{...}}` without persisting or starting monitoring. Start and stop return `{"type":"control","status":"started","game_id":12345}` and `{"type":"control","status":"stopped"}` respectively; a later `active_game` message with a null ID indicates a session has stopped or failed. Unauthorized requests return `{"error":"Control unauthorized"}` and cannot alter a subscription. The token authorizes local control; read-only subscriptions and schedule queries are not authenticated. Stop retains the last overlay files on disk.
 
 ### Schedule query
 

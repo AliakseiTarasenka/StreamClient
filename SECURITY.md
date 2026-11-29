@@ -20,8 +20,10 @@ these boundaries:
 | Browser demo | Game data remains untrusted when rendered; connection to a local server is not authentication. |
 | Pull requests, dependencies, and CI | Contributor changes and dependency installation can execute code; distinguish trusted workflow configuration from untrusted PR content. |
 
-The current WebSocket default is localhost with plain `ws://`, without
-authentication or per-game authorization. Treat broader network exposure as a
+The current WebSocket default is localhost with plain `ws://`. Read-only access
+has no authentication or per-game authorization. No-argument control mode binds
+only to loopback and requires a fresh per-run token for preview, start, and stop;
+the token is printed to the terminal and must be kept private. Treat broader network exposure as a
 deployment change requiring an explicit access and transport-security design.
 Do not describe subscription filtering as a security boundary.
 

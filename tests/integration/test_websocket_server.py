@@ -417,3 +417,54 @@ def test_schedule_query_uses_real_parser_and_preserves_subscription():
                 assert json.loads(await client.recv())["payload"]["home_score"] == "2"
 
     asyncio.run(asyncio.wait_for(scenario(), 10))
+
+
+def test_control_preview_authorization_and_follow_order():
+    """Preview is read only; followers switch routing and receive ordered active messages."""
+    from types import SimpleNamespace
+
+    async def scenario():
+        query = SimpleNamespace(get_game_events=AsyncMock(return_value=GameState(1042)))
+        controller = SimpleNamespace(start=AsyncMock(), stop=AsyncMock())
+        server = WebSocketGameServer(preview_query=query, control_token="secret")
+        server.controller = controller
+        async with serve(server.handle_client, "127.0.0.1", 0) as listener:
+            port = listener.sockets[0].getsockname()[1]
+            async with connect(f"ws://127.0.0.1:{port}") as client:
+                await client.send(json.dumps({"action": "follow"}))
+                assert json.loads(await client.recv()) == {
+                    "type": "active_game",
+                    "game_id": None,
+                    "duration": None,
+                }
+                await client.send(
+                    json.dumps({"action": "preview", "game_id": 1042, "token": "bad"})
+                )
+                assert json.loads(await client.recv()) == {"error": "Control unauthorized"}
+                query.get_game_events.assert_not_awaited()
+                await client.send(
+                    json.dumps({"action": "preview", "game_id": 1042, "token": "secret"})
+                )
+                preview = json.loads(await client.recv())
+                assert preview["type"] == "preview"
+                assert preview["payload"]["game_id"] == 1042
+                query.get_game_events.assert_awaited_once_with(1042)
+                await server.set_active_game(1042, 30)
+                assert json.loads(await client.recv())["game_id"] == 1042
+                await server.broadcast_game_update(1042, {"version": 1})
+                assert json.loads(await client.recv())["payload"] == {"version": 1}
+                await server.set_active_game(1036, 30)
+                assert json.loads(await client.recv())["game_id"] == 1036
+                await server.broadcast_game_update(1042, {"version": 2})
+                await server.broadcast_game_update(1036, {"version": 3})
+                assert json.loads(await client.recv())["payload"] == {"version": 3}
+                await client.send(
+                    json.dumps({"action": "start_game", "game_id": 1036, "token": "secret"})
+                )
+                assert json.loads(await client.recv())["status"] == "started"
+                controller.start.assert_awaited_once_with(1036)
+                await client.send(json.dumps({"action": "stop_game", "token": "secret"}))
+                assert json.loads(await client.recv())["status"] == "stopped"
+                controller.stop.assert_awaited_once()
+
+    asyncio.run(asyncio.wait_for(scenario(), 10))

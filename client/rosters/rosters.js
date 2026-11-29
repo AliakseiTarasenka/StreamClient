@@ -1,6 +1,7 @@
 "use strict";
 
 const params = new URLSearchParams(window.location.search);
+const FOLLOW = params.get("game_id") === "active";
 const GAME_ID = window.StreamClient.normalizeGameId(params.get("game_id"));
 const WS_URL = params.get("ws") || "ws://localhost:8765";
 const NAME_MODE = (params.get("name_mode") || "full").toLowerCase();
@@ -37,9 +38,16 @@ function renderTeam(payload, side) {
   }
 }
 
-if (GAME_ID) {
+function clearGame() {
+  renderTeam({}, "home");
+  renderTeam({}, "away");
+}
+
+if (GAME_ID || FOLLOW) {
   window.StreamClient.connectGame({
-    gameId: GAME_ID, url: WS_URL,
+    gameId: GAME_ID, follow: FOLLOW, url: WS_URL,
     onUpdate: (payload) => { renderTeam(payload, "home"); renderTeam(payload, "away"); },
+    onActive: clearGame,
+    onClose: () => { if (FOLLOW) clearGame(); },
   });
 } else console.error("Set a valid positive game_id in the URL");

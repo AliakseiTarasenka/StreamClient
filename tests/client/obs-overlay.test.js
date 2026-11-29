@@ -149,3 +149,19 @@ test("invalid configuration does not connect", () => {
     assert.equal(sockets.length, 0);
   }
 });
+
+test("follow mode clears the previous game and uses the active clock duration", () => {
+  const { elements, sockets } = browser("?game_id=active");
+  const ws = sockets[0];
+  ws.onopen();
+  assert.equal(ws.sent.action, "follow");
+  ws.onmessage({ data: JSON.stringify({ type: "active_game", game_id: 123, duration: 30 }) });
+  update(ws, snapshot({ game_stopped: true }));
+  assert.equal(elements["game-clock"].textContent, "29:50");
+  assert.equal(elements["home-name"].textContent, "HOM");
+  ws.onmessage({ data: JSON.stringify({ type: "active_game", game_id: 124, duration: 30 }) });
+  assert.equal(elements["home-name"].textContent, "---");
+  assert.equal(elements["game-clock"].textContent, "--:--");
+  update(ws, snapshot());
+  assert.equal(elements["home-name"].textContent, "---");
+});

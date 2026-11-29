@@ -1,5 +1,5 @@
 import argparse
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 
 from config.settings import Settings
 from src.application.ports import GameQueries, LiveSession
@@ -14,11 +14,13 @@ class CLIHandler:
         live_session: LiveSession,
         settings: Settings,
         output: Callable[[str], None] = print,
+        control: Callable[[], Awaitable[None]] | None = None,
     ):
         self.game_service = game_service
         self.live_session = live_session
         self.settings = settings
         self.output = output
+        self.control = control
 
     @staticmethod
     def parse_arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
@@ -28,6 +30,9 @@ class CLIHandler:
             formatter_class=argparse.RawDescriptionHelpFormatter,
             epilog="""
 Examples:
+  # Open the local control server
+  ENABLE_WEBSOCKET=true python main.py
+
   # Get schedule for a date
   python main.py --date 2025-10-05
 
@@ -61,6 +66,8 @@ Examples:
                 await self._handle_game_query(args.game)
             elif args.date:
                 await self._handle_schedule_query(args.date)
+            elif not args.start and self.settings.enable_websocket and self.control is not None:
+                await self.control()
             else:
                 self.output("Error: Please specify either --game or --date")
                 return

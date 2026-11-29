@@ -1,11 +1,12 @@
 "use strict";
 
 const params = new URLSearchParams(window.location.search);
+const FOLLOW = params.get("game_id") === "active";
 const GAME_ID = window.StreamClient.normalizeGameId(params.get("game_id"));
 const WS_URL = params.get("ws") || "ws://localhost:8765";
 const NAME_MODE = (params.get("name_mode") || "abbr").toLowerCase();
 const durationParam = params.get("duration");
-const GAME_DURATION_SEC = durationParam === null ? 1500 : Number(durationParam);
+let GAME_DURATION_SEC = durationParam === null ? 1500 : Number(durationParam);
 const { cleanText } = window.StreamClient;
 window.StreamClient.setTeamColors(params);
 
@@ -124,18 +125,38 @@ function updateUI(payload) {
   }
 }
 
-if (!GAME_ID) {
+function clearGame() {
+  clockState = null;
+  tickClock();
+  homeNameEl.textContent = "---";
+  awayNameEl.textContent = "---";
+  homeScoreEl.textContent = "0";
+  awayScoreEl.textContent = "0";
+  bannerEl.hidden = true;
+  if (bannerTimer !== null) clearTimeout(bannerTimer);
+  bannerTimer = null;
+  lastPointSignature = null;
+}
+
+if (!GAME_ID && !FOLLOW) {
   status("Set a valid positive game_id in the URL");
 } else if (!Number.isSafeInteger(GAME_DURATION_SEC) || GAME_DURATION_SEC <= 0) {
   status("Set duration to a positive whole number of seconds");
 } else {
   setInterval(tickClock, 250);
   window.StreamClient.connectGame({
-    gameId: GAME_ID, url: WS_URL, onUpdate: updateUI,
+    gameId: GAME_ID, follow: FOLLOW, url: WS_URL, onUpdate: updateUI,
+    onActive: (_id, duration) => {
+      clearGame();
+      if (durationParam === null && Number.isSafeInteger(duration) && duration > 0) {
+        GAME_DURATION_SEC = duration * 60;
+      }
+    },
     onOpen: () => status("Waiting for game data…"),
     onClose: () => {
       clockState = null;
       tickClock();
+      if (FOLLOW) clearGame();
       status("Disconnected — reconnecting…");
     },
   });

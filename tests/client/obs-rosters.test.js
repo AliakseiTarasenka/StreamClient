@@ -80,3 +80,15 @@ test("reconnects and accepts replay; invalid game does not connect", () => {
   assert.equal(elements["home-name"].textContent, "LN");
   assert.equal(browser("?game_id=0").sockets.length, 0);
 });
+
+test("follow mode clears old rosters when active game changes", () => {
+  const { sockets, elements } = browser("?game_id=active");
+  sockets[0].onopen();
+  assert.equal(sockets[0].sent.action, "follow");
+  sockets[0].onmessage({ data: JSON.stringify({ type: "active_game", game_id: 1036, duration: 30 }) });
+  update(sockets[0], 1036, { teams: { home_name: "First" }, players: { home: { 7: "Sam" } } });
+  assert.equal(elements["home-players"].children[0].children[1].textContent, "Sam");
+  sockets[0].onmessage({ data: JSON.stringify({ type: "active_game", game_id: null, duration: null }) });
+  assert.equal(elements["home-name"].textContent, "HOME");
+  assert.equal(elements["home-players"].children[0].textContent, "Roster unavailable");
+});
