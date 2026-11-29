@@ -15,7 +15,6 @@ from src.infrastructure.api.client import APIClientPool
 from src.infrastructure.persistence.async_file_manager import AsyncFileManager
 from src.infrastructure.websocket.streamer import GameEventStreamer
 
-
 SCORING_RESPONSE = {
     "game_id": 12345,
     "h": 0,

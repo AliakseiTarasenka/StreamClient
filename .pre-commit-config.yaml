@@ -9,7 +9,7 @@ repos:
         entry: flake8 src/ tests/ config/ scripts/ main.py --max-line-length=100
         language: python
         additional_dependencies:
-          - flake8==7.4.1
+          - flake8==7.5.0
         pass_filenames: false
         always_run: true
         require_serial: true
@@ -18,7 +18,7 @@ repos:
         entry: black --check --line-length 100 src/ tests/ config/ scripts/ main.py
         language: python
         additional_dependencies:
-          - black==25.9.0
+          - black==26.10.1
         pass_filenames: false
         always_run: true
         require_serial: true

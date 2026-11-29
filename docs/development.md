@@ -80,7 +80,7 @@ uv run --locked --no-sync pre-commit run --all-files --hook-stage pre-push
 [.pre-commit-config.yaml](../.pre-commit-config.yaml) installs both stages:
 
 - Before commit: project-wide Flake8, Black in check mode, and dependency
-  synchronization. Flake8 7.4.1 and Black 25.9.0 run in isolated hook environments.
+  synchronization. Flake8 7.5.0 and Black 26.10.1 run in isolated hook environments.
   Checks cover `src/`, `tests/`, `config/`, `scripts/`, and `main.py`, including
   untracked Python files under those directories. They run even for non-Python
   changes and do not rewrite source or dependency files.
@@ -145,7 +145,7 @@ Verification on 2026-10-31 used Python 3.12.3 and uv 0.9.2 on macOS:
 
 MyPy 2.4.0 requires pathspec >=1.0.0. The previous workflow installed a current MyPy first and then installed requirements.txt, which downgraded pathspec to 0.12.1. This reproduced `ModuleNotFoundError: No module named 'pathspec.patterns.gitignore'` before type checking began. The `--ignore-missing-imports` flag does not fix missing dependencies of MyPy itself.
 
-The development group, requirements.txt, and uv.lock select MyPy 2.4.0 and pathspec
+The development group, requirements.txt, and uv.lock select MyPy 2.4.1 and pathspec
 1.1.1. CI synchronizes the lock and checks the result, preventing the old two-step
 downgrade. After synchronization, the equivalent local checks are:
 
