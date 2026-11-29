@@ -73,6 +73,22 @@ Set `ENABLE_WEBSOCKET=true` to also start a WebSocket server at `ws://localhost:
 
 The example browser UI is [client/ws-client.html](client/ws-client.html). With the server running, open it in a browser, enter the monitored game ID, and click **Fetch Game**. The JavaScript connects to a hardcoded `ws://localhost:8765`. A subscription selects that game's updates and immediately replays its latest snapshot when available; it does not start API monitoring. The CLI selects the monitored game.
 
+### OBS browser overlay
+
+Add [client/obs-overlay.html](client/obs-overlay.html) as an OBS Browser Source (for example, 1920 × 1080). Point the source to the file with a query string such as `file:///path/to/StreamClient/client/obs-overlay.html?game_id=12345`. Start live monitoring for that game with `ENABLE_WEBSOCKET=true` as described above. When using OBS's local-file picker, use a file URL in the URL field if the picker does not allow query parameters.
+
+The overlay defaults to a 25-minute clock, matching the default `GAME_DURATION`. If you change that setting, supply the same duration in seconds, for example `?game_id=12345&duration=2700`. Other optional parameters are `name_mode=full` and `ws=ws%3A%2F%2Flocalhost%3A8765` (URL-encode the WebSocket URL). The game ID is required. Team names, scores, and the latest point come from published snapshots. The latest point appears for five seconds on the first snapshot and when it changes; it reappears if scorer or assist information changes, but not for repeated identical snapshots. The clock uses the browser computer's system time, so synchronize it with the server. It displays `--:--` when timing data is incomplete or the connection is lost; the last score remains visible. Connection and configuration messages appear in the browser console. A running connection alone cannot indicate whether upstream data has stopped updating.
+
+Set team colors with `home_color` and `away_color`, for example `?game_id=12345&home_color=orange&away_color=black`. Available presets are `red`, `blue`, `black`, `white`, `green`, and `orange`; names are case-insensitive. They apply to the scorebug borders and point banners, with a contrasting badge text color. Black has a light outline for visibility. Home defaults to white and away to black; an unknown color falls back to that team's default and logs a warning.
+
+### OBS roster overlay
+
+Add [client/obs-rosters.html](client/obs-rosters.html) as a separate 1920 × 1080 Browser Source, for example `http://127.0.0.1:8000/obs-rosters.html?game_id=1036&home_color=white&away_color=black`. Use the same local HTTP server, game ID, WebSocket URL, and color settings as the scorebug. Full team names are shown by default; add `&name_mode=abbr` to prefer abbreviations. Both rosters update from matching game snapshots, and an empty roster displays “Roster unavailable”. Player numbers are sorted naturally; long names may be truncated to fit. The roster reflects the supplied player lists, not current on-field lineups. If disconnected, it retains the last received roster until it reconnects.
+
+Use OBS's source visibility controls to show or hide the roster without affecting the scorebug. You can assign show and hide shortcuts under OBS **Settings → Hotkeys**. The overlay reconnects and receives the latest published snapshot when the source is recreated or shown again; a subscription does not start game monitoring.
+
+Run the focused browser-logic checks with `node --test tests/client/*.test.js` when Node.js is available.
+
 ## Overlay files
 
 `OUTPUT_PATH` defaults to `output`, relative to the process working directory. Files use UTF-8 and are replaced on each persisted snapshot.
