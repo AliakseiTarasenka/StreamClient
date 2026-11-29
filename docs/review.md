@@ -287,9 +287,9 @@ and real overlay output was not used.
 - Deliveries are latest-state, may duplicate after partial success, and have no
   client receipt acknowledgment. Subscriptions are routing, not authorization;
   the server still has no authentication.
-- Replay storage and HTTP cache are in-memory and unbounded by game/key count;
-  replay clears at server stop and expired HTTP entries are removed on access.
-  This is suitable for the current single-game CLI, not a general multi-game host.
+- Replay storage and HTTP cache are in-memory and now bounded by entry count and
+  UTF-8 payload bytes. Evicted or oversized snapshots cannot be replayed to late
+  subscribers until a new state is published; see [protocols.md](protocols.md).
 - Five-second cache TTL can mask changes across two-second polls; configure TTL
   deliberately. The clock still uses wall time and existing tenths-of-seconds
   upstream assumptions, which require real upstream fixtures for independent

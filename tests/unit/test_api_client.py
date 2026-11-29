@@ -85,6 +85,58 @@ def test_cache_uses_monotonic_expiry_and_preserves_other_keys():
         assert cache.size() == 0
 
 
+def test_cache_expires_unaccessed_keys_and_evicts_least_recently_used():
+    with patch("src.infrastructure.api.client.monotonic", return_value=0) as clock:
+        cache = CacheManager(ttl_seconds=5, max_entries=2, max_bytes=100)
+        cache.set("one", "1")
+        cache.set("two", "2")
+        assert cache.get("one") == "1"
+        cache.set("three", "3")
+        assert cache.get("two") is None
+        assert cache.get("one") == "1"
+        clock.return_value = 5
+        cache.set("new", "4")
+        assert list(cache.cache) == ["new"]
+
+
+def test_cache_bounds_utf8_bytes_and_rejects_oversized_replacements():
+    cache = CacheManager(max_entries=10, max_bytes=8)
+    cache.set("a", "éé")  # Five UTF-8 bytes including the key.
+    cache.set("b", "xx")
+    assert cache.size() == 2
+    cache.set("a", "012345678")
+    assert cache.get("a") is None
+    assert cache.get("b") == "xx"
+    cache.set("c", "yyy")
+    assert cache.get("b") == "xx"
+    assert cache.get("c") == "yyy"
+    cache.set("d", "12345")
+    assert cache.get("b") is None
+    assert cache.get("c") is None
+    assert cache.get("d") == "12345"
+    cache.invalidate()
+    assert cache.size() == 0
+
+
+def test_direct_close_clears_cached_responses():
+    async def scenario():
+        client = APIClientPool(
+            "https://scores.example", transport=httpx.MockTransport(lambda _: httpx.Response(200))
+        )
+        await client.post({"game": 1})
+        assert client.get_cache_stats()["size"] == 1
+        await client.close()
+        assert client.get_cache_stats()["size"] == 0
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("limits", [{"max_entries": 0}, {"max_bytes": 0}])
+def test_cache_rejects_nonpositive_limits(limits):
+    with pytest.raises(ValueError, match="positive"):
+        CacheManager(**limits)
+
+
 def test_http_errors_are_not_cached_and_resources_close_on_failure():
     async def scenario():
         responses = iter([httpx.Response(503), httpx.Response(200, text="recovered")])

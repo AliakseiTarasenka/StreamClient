@@ -1,4 +1,5 @@
 import asyncio
+from collections import OrderedDict
 import json
 from functools import wraps
 from time import monotonic
@@ -10,32 +11,62 @@ from src.infrastructure.api.config import APIConfig
 
 
 class CacheManager:
-    """Simple in-memory cache with TTL"""
+    """Monotonic TTL cache bounded by entry count and UTF-8 payload size."""
 
-    def __init__(self, ttl_seconds: int = 5):
-        self.cache: dict[str, tuple[str, float]] = {}
+    def __init__(
+        self, ttl_seconds: int = 5, *, max_entries: int = 256, max_bytes: int = 16 * 1024 * 1024
+    ):
+        if max_entries < 1 or max_bytes < 1:
+            raise ValueError("Cache limits must be positive")
+        self.cache: OrderedDict[str, tuple[str, float, int]] = OrderedDict()
         self.ttl = ttl_seconds
+        self.max_entries = max_entries
+        self.max_bytes = max_bytes
+        self._bytes = 0
+
+    def _remove(self, key: str) -> None:
+        _, _, size = self.cache.pop(key)
+        self._bytes -= size
+
+    def _expire(self, now: float) -> None:
+        for key, (_, timestamp, _) in list(self.cache.items()):
+            if now - timestamp >= self.ttl:
+                self._remove(key)
 
     def get(self, key: str) -> Optional[str]:
+        self._expire(monotonic())
         if key in self.cache:
-            value, timestamp = self.cache[key]
-            if monotonic() - timestamp < self.ttl:
-                return value
-            del self.cache[key]
+            value, _, _ = self.cache[key]
+            self.cache.move_to_end(key)
+            return value
         return None
 
     def set(self, key: str, value: str) -> None:
-        self.cache[key] = (value, monotonic())
+        now = monotonic()
+        self._expire(now)
+        if key in self.cache:
+            self._remove(key)
+        size = len(key.encode("utf-8")) + len(value.encode("utf-8"))
+        if size > self.max_bytes:
+            return
+        while self.cache and (
+            len(self.cache) >= self.max_entries or self._bytes + size > self.max_bytes
+        ):
+            self._remove(next(iter(self.cache)))
+        self.cache[key] = (value, now, size)
+        self._bytes += size
 
     def invalidate(self, pattern: Optional[str] = None) -> None:
         if pattern:
             keys = [k for k in self.cache if pattern in k]
             for k in keys:
-                del self.cache[k]
+                self._remove(k)
         else:
             self.cache.clear()
+            self._bytes = 0
 
     def size(self) -> int:
+        self._expire(monotonic())
         return len(self.cache)
 
 
@@ -121,10 +152,12 @@ class APIClientPool(APIClient):
     def get_cache_stats(self) -> dict:
         return {"size": self.cache.size(), "ttl_seconds": self.cache.ttl}
 
-    # automatically close Httpx connection and clear cache
-    async def __aexit__(self, exc_type, exc_val, exc_tb):
-        await super().__aexit__(exc_type, exc_val, exc_tb)
-        self.invalidate_cache()
+    async def close(self):
+        """Release cached responses even when the HTTP transport fails to close."""
+        try:
+            await super().close()
+        finally:
+            self.invalidate_cache()
 
 
 def retry_on_failure(max_attempts: int = 3, delay: int = 1):

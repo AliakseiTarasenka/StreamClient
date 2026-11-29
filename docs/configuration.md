@@ -13,7 +13,7 @@ For normal startup, process environment variables override `.env` values, which 
 | `MAX_CONNECTIONS` | Integer | `100` | HTTPX maximum total connections; keepalive limit is fixed at 20 |
 | `CACHE_TTL` | Integer | `5` | API response cache lifetime, in seconds |
 | `REQUEST_TIMEOUT` | Integer | `30` | Passed by `main.py` to the shared HTTP client's timeout, in seconds |
-| `ENABLE_WEBSOCKET` | Boolean | `false` | Constructs a server; started only by `--game … --start` |
+| `ENABLE_WEBSOCKET` | Boolean | `false` | Enables the server for `--game … --start` and, with no CLI arguments, local control mode |
 | `WEBSOCKET_HOST` | String | `localhost` | WebSocket listening address |
 | `WEBSOCKET_PORT` | Integer | `8765` | WebSocket port |
 | `POLL_INTERVAL` | Integer | `2` | Polling interval in seconds; passed to the streamer by the CLI |
@@ -49,7 +49,7 @@ Keep local endpoint choices in `.env`, which is already ignored by Git. The temp
 - `AsyncFileManager` creates the output directory during startup, even for schedule and help invocations.
 - TLS certificate verification uses HTTPX defaults and is enabled. There is no insecure-mode or application-specific custom-CA setting; private CA deployments must configure trust normally. See [review.md](review.md), finding R5.
 - The CLI instantiates `APIClientPool`, which does not retry HTTP failures. `ResilientAPIClient` exists for programmatic use but is not selected by a setting.
-- Live polling and clock requests share one cache with monotonic TTL expiry. A two-second poll can receive the same response until the five-second TTL expires. Expired entries are removed on access; the cache has no size limit or background cleanup.
+- Live polling and clock requests share one cache with monotonic TTL expiry. A two-second poll can receive the same response until the five-second TTL expires. Cache activity purges expired entries; there is no background cleanup. The cache is limited to 256 entries and 16 MiB of UTF-8-encoded keys and responses, with least-recently-used eviction. Oversized entries are not cached. These are payload limits, not process memory limits.
 - Monitor fetch, persistence, and delivery each have a five-failure budget; failures one through four back off by `POLL_INTERVAL * (failure_count + 1)`. The fifth raises to the session. The WebSocket server bounds each send to five seconds (programmatic constructor override; no environment setting).
 - The WebSocket server owns no process signals. The application scope preserves custom/ignored handlers, including asyncio.Runner's Ctrl+C and existing loop handlers; it temporarily installs cancellation handlers over defaults. Unsupported registration leaves external task cancellation available.
 - `POLLING_INTERVAL` is not a declared setting. The CLI now uses `POLL_INTERVAL`; the original mismatch is recorded as R1 in the review. Extra `.env` fields do not receive declared-field type validation.

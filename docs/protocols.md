@@ -13,7 +13,7 @@ All operations POST form data to `API_DEFAULT_URL`. The default content type is 
 | Schedule | `schedule=<YYYY-MM-DD>`, `date=<YYYY-MM-DD>` |
 | Game snapshot | `game=<integer>`, `update=true`, `players=true`, `teams=true` |
 
-The three `true` values are strings. APIClientPool caches responses by URL and sorted JSON representation of the request dictionary, with monotonic TTL expiry. Caching is enabled by default for both operations, including empty response bodies. Programmatic callers can use `post(data, use_cache=False)` or `invalidate_cache()`. HTTPS requests use normal HTTPX certificate verification.
+The three `true` values are strings. APIClientPool caches responses by URL and sorted JSON representation of the request dictionary, with monotonic TTL expiry. It retains at most 256 entries and 16 MiB of UTF-8-encoded key and response data; expired entries are purged on cache activity and least-recently-used entries are evicted when needed. Entries larger than the byte limit are returned but not cached. These are payload accounting limits, not total process memory limits. Caching is enabled by default for both operations, including empty response bodies. Programmatic callers can use `post(data, use_cache=False)` or `invalidate_cache()`. Closing the client clears the cache. HTTPS requests use normal HTTPX certificate verification.
 
 ### Schedule response
 
@@ -100,7 +100,7 @@ The optional server listens at `ws://<WEBSOCKET_HOST>:<WEBSOCKET_PORT>`, default
 
 Each connection selects one game. The ID must be a positive integer or an ASCII decimal string representing one; acknowledgments normalize it to an integer. Booleans, floats, missing/null IDs, nonpositive values, and malformed strings are invalid. Re-subscribing replaces the previous game. Only matching subscribers receive broadcasts. A subscription never starts monitoring: the CLI controls the monitored game. The browser's string IDs remain supported.
 
-After acknowledgment, the server immediately sends the latest published snapshot for that game if one exists, even if it was published before any client connected. Otherwise the subscriber waits for the first published state. Cached snapshots and live broadcasts share an ordering boundary so replay cannot deliver older state after a newer broadcast. Cache contents clear on server stop.
+After acknowledgment, the server immediately sends the latest published snapshot for that game if it remains cached, even if it was published before any client connected. Replay storage holds at most 64 games and 16 MiB of UTF-8-encoded messages, evicting least-recently-used entries on publication; replaying an entry makes it recently used. An update larger than the byte budget is still broadcast but is not cached, and its previous snapshot is invalidated. If no snapshot is retained, the subscriber waits for the next published state; an unchanged state may not be published again until it changes. The limits are constructor options, not environment settings. Cached snapshots and live broadcasts share an ordering boundary so replay cannot deliver older state after a newer broadcast. Cache contents clear on server stop.
 
 | Invalid request | Response |
 | --- | --- |

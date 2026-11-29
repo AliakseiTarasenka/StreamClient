@@ -1,4 +1,5 @@
 import asyncio
+from collections import OrderedDict
 from dataclasses import asdict
 from datetime import date
 import json
@@ -23,7 +24,11 @@ class WebSocketGameServer:
         schedule_query: ScheduleQuery | None = None,
         preview_query: GamePreview | None = None,
         control_token: str | None = None,
+        max_snapshots: int = 64,
+        max_snapshot_bytes: int = 16 * 1024 * 1024,
     ):
+        if max_snapshots < 1 or max_snapshot_bytes < 1:
+            raise ValueError("Snapshot cache limits must be positive")
         self.host = host
         self.port = port
         self._send_timeout = send_timeout
@@ -38,7 +43,10 @@ class WebSocketGameServer:
         self._followers: set[ServerConnection] = set()
         self._active_game: int | None = None
         self._active_duration: int | None = None
-        self._snapshots: dict[int, str] = {}
+        self._snapshots: OrderedDict[int, str] = OrderedDict()
+        self._snapshot_bytes = 0
+        self._max_snapshots = max_snapshots
+        self._max_snapshot_bytes = max_snapshot_bytes
         # Subscriptions and broadcasts share an ordering boundary: replay cannot
         # deliver an old snapshot after a more recent live update.
         self._delivery_lock = asyncio.Lock()
@@ -107,7 +115,8 @@ class WebSocketGameServer:
                     if self._active_game is not None
                     else None
                 )
-                if snapshot is not None:
+                if snapshot is not None and self._active_game is not None:
+                    self._snapshots.move_to_end(self._active_game)
                     await self._send(websocket, snapshot)
             return
         if data.get("action") in ("preview", "start_game", "stop_game"):
@@ -127,6 +136,7 @@ class WebSocketGameServer:
             self._subscriptions[websocket] = game_id
             snapshot = self._snapshots.get(game_id)
             if snapshot is not None:
+                self._snapshots.move_to_end(game_id)
                 await self._send(websocket, snapshot)
         print(f"[WS] Client subscribed to game {game_id}")
 
@@ -140,12 +150,30 @@ class WebSocketGameServer:
         self._control_token = token
         self.controller = controller
 
+    def _drop_snapshot(self, game_id: int) -> None:
+        snapshot = self._snapshots.pop(game_id, None)
+        if snapshot is not None:
+            self._snapshot_bytes -= len(snapshot.encode("utf-8"))
+
+    def _cache_snapshot(self, game_id: int, message: str) -> None:
+        self._drop_snapshot(game_id)
+        size = len(message.encode("utf-8"))
+        if size > self._max_snapshot_bytes:
+            return
+        while self._snapshots and (
+            len(self._snapshots) >= self._max_snapshots
+            or self._snapshot_bytes + size > self._max_snapshot_bytes
+        ):
+            self._drop_snapshot(next(iter(self._snapshots)))
+        self._snapshots[game_id] = message
+        self._snapshot_bytes += size
+
     async def set_active_game(self, game_id: int | None, duration: int | None) -> None:
         """Atomically switch followers and invalidate cached snapshots for the new run."""
         async with self._delivery_lock:
             self._active_game, self._active_duration = game_id, duration
             if game_id is not None:
-                self._snapshots.pop(game_id, None)
+                self._drop_snapshot(game_id)
             clients = tuple(self._followers)
             results = await asyncio.gather(
                 *(self._send(client, self._active_message()) for client in clients),
@@ -221,7 +249,7 @@ class WebSocketGameServer:
         """
         message = json.dumps({"type": "game_update", "game_id": game_id, "payload": current_state})
         async with self._delivery_lock:
-            self._snapshots[game_id] = message
+            self._cache_snapshot(game_id, message)
             clients = tuple(
                 client
                 for client in self._clients
@@ -280,5 +308,6 @@ class WebSocketGameServer:
             self._subscriptions.clear()
             self._followers.clear()
             self._snapshots.clear()
+            self._snapshot_bytes = 0
             self._active_game = None
             self._active_duration = None

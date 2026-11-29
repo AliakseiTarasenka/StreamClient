@@ -468,3 +468,76 @@ def test_control_preview_authorization_and_follow_order():
                 controller.stop.assert_awaited_once()
 
     asyncio.run(asyncio.wait_for(scenario(), 10))
+
+
+def test_replay_cache_evicts_least_recently_used_without_stale_replay():
+    """Recently replayed games survive eviction; evicted games wait for a new update."""
+
+    async def scenario():
+        server = WebSocketGameServer(max_snapshots=2)
+        await server.broadcast_game_update(1, {"version": 1})
+        await server.broadcast_game_update(2, {"version": 2})
+        async with serve(server.handle_client, "127.0.0.1", 0) as listener:
+            port = listener.sockets[0].getsockname()[1]
+            async with connect(f"ws://127.0.0.1:{port}") as client:
+                await subscribe(client, 1)
+                assert json.loads(await client.recv())["payload"] == {"version": 1}
+                await server.broadcast_game_update(3, {"version": 3})
+                await subscribe(client, 2)
+                with pytest.raises(TimeoutError):
+                    await asyncio.wait_for(client.recv(), 0.05)
+                await subscribe(client, 1)
+                assert json.loads(await client.recv())["payload"] == {"version": 1}
+                await subscribe(client, 2)
+                await server.broadcast_game_update(2, {"version": 4})
+                assert json.loads(await client.recv())["payload"] == {"version": 4}
+        await server.stop()
+        assert server._snapshot_bytes == 0
+
+    asyncio.run(asyncio.wait_for(scenario(), 10))
+
+
+def test_oversized_update_is_delivered_but_invalidates_previous_replay():
+    async def scenario():
+        server = WebSocketGameServer(max_snapshot_bytes=100)
+        async with serve(server.handle_client, "127.0.0.1", 0) as listener:
+            port = listener.sockets[0].getsockname()[1]
+            async with connect(f"ws://127.0.0.1:{port}") as client:
+                await subscribe(client, 1)
+                await server.broadcast_game_update(1, {"version": 1})
+                assert json.loads(await client.recv())["payload"] == {"version": 1}
+                await server.broadcast_game_update(1, {"data": "x" * 200})
+                assert json.loads(await client.recv())["payload"]["data"] == "x" * 200
+                await subscribe(client, 1)
+                with pytest.raises(TimeoutError):
+                    await asyncio.wait_for(client.recv(), 0.05)
+                assert server._snapshot_bytes == 0
+        await server.stop()
+
+    asyncio.run(asyncio.wait_for(scenario(), 10))
+
+
+@pytest.mark.parametrize("limits", [{"max_snapshots": 0}, {"max_snapshot_bytes": 0}])
+def test_replay_cache_rejects_nonpositive_limits(limits):
+    with pytest.raises(ValueError, match="positive"):
+        WebSocketGameServer(**limits)
+
+
+def test_replay_cache_bounds_total_utf8_bytes_and_accounts_for_invalidation():
+    async def scenario():
+        payload = {"name": "é" * 10}
+        first = json.dumps({"type": "game_update", "game_id": 1, "payload": payload})
+        size = len(first.encode("utf-8"))
+        server = WebSocketGameServer(max_snapshots=10, max_snapshot_bytes=size * 2 - 1)
+        await server.broadcast_game_update(1, payload)
+        await server.broadcast_game_update(2, payload)
+        assert list(server._snapshots) == [2]
+        assert server._snapshot_bytes == size
+        await server.set_active_game(2, 30)
+        assert server._snapshot_bytes == 0
+        await server.broadcast_game_update(2, payload)
+        assert server._snapshot_bytes == size
+        await server.stop()
+        assert server._snapshot_bytes == 0
+
+    asyncio.run(scenario())

@@ -69,9 +69,9 @@ python main.py --game 12345 --start
 
 Live mode stays active until cancellation, a service finishes, or a service fails. Clock errors and exhausted polling retries terminate the session and propagate the error after cleanup. Press Ctrl+C to stop file-only monitoring.
 
-Set `ENABLE_WEBSOCKET=true` to also start a WebSocket server at `ws://localhost:8765`; its normal shutdown stops the clock and polling too. Both live modes maintain overlay files. Scoring events serialize as JSON objects, failed output is retried with bounded budgets, and subscribers receive the latest published snapshot. See the [implementation report](docs/review.md) for behavior and limits.
+Set `ENABLE_WEBSOCKET=true` to also start a WebSocket server at `ws://localhost:8765`; its normal shutdown stops the clock and polling too. Both live modes maintain overlay files. Scoring events serialize as JSON objects, failed output is retried with bounded budgets, and subscribers receive the latest snapshot when it is retained in the bounded replay cache. See the [implementation report](docs/review.md) for behavior and limits.
 
-The example browser UI is [client/demo/index.html](client/demo/index.html). With the server running, open it in a browser, enter the monitored game ID, and click **Fetch Game**. The JavaScript connects to a hardcoded `ws://localhost:8765`. A subscription selects that game's updates and immediately replays its latest snapshot when available; it does not start API monitoring. The CLI selects the monitored game. The previous `client/ws-client.html` address remains available.
+The example browser UI is [client/demo/index.html](client/demo/index.html). With the server running, open it in a browser, enter the monitored game ID, and click **Fetch Game**. The JavaScript connects to a hardcoded `ws://localhost:8765`. A subscription selects that game's updates and immediately replays its latest snapshot when retained; it does not start API monitoring. The CLI selects the monitored game. The previous `client/ws-client.html` address remains available.
 
 ### Select a game in the control page
 
